@@ -155,10 +155,95 @@ button:disabled {
   color: #94a3b8;
   font-size: 11px;
 }
+  
+/* Bubble notification */
+.toast {
+  position: fixed;
+  top: 15px;
+  left: 50%;
+  transform: translate(-50%, -130px);
+  width: calc(100% - 30px);
+  max-width: 450px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1e293b;
+  box-shadow: 0 8px 30px rgba(0,0,0,.22);
+  z-index: 9999;
+
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  opacity: 0;
+  visibility: hidden;
+  transition: all .3s ease;
+}
+
+.toast.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+}
+
+.toast-icon {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: bold;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.toast-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.toast-content strong {
+  font-size: 14px;
+}
+
+.toast-content span {
+  font-size: 12px;
+  color: #64748b;
+  overflow-wrap: anywhere;
+}
+
+.toast.success .toast-icon {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.toast.warning .toast-icon {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.toast.error .toast-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
 </style>
 </head>
 
 <body>
+
+<div id="toast" class="toast">
+  <div id="toastIcon" class="toast-icon">✓</div>
+  <div class="toast-content">
+    <strong id="toastTitle">Informasi</strong>
+    <span id="toastMessage">Menunggu scan...</span>
+  </div>
+</div>
 
 <header>
   <h2>QR ATTENDANCE</h2>
@@ -183,9 +268,9 @@ button:disabled {
 
     <div id="reader"></div>
 
-    <div id="status" class="status">
+    <!-- <div id="status" class="status">
       Scanner belum aktif.
-    </div>
+    </div> -->
 
     <button id="startBtn" onclick="startScanner()">
       MULAI SCAN
@@ -236,20 +321,106 @@ let scanning = false;
 let processing = false;
 let requestNumber = 0;
 
-const statusBox = document.getElementById('status');
 const startBtn = document.getElementById('startBtn');
 const stopBtn = document.getElementById('stopBtn');
 
+let toastTimer = null;
+let audioContext = null;
 
-// ==================================
-// STATUS
-// ==================================
+// Aktifkan audio melalui interaksi pengguna
+function unlockAudio() {
+  try {
+    const AudioCtx = window.AudioContext ||
+                     window.webkitAudioContext;
 
-function showStatus(message, type = '') {
-  statusBox.className = 'status ' + type;
-  statusBox.textContent = message;
+    if (!AudioCtx) return;
+
+    if (!audioContext) {
+      audioContext = new AudioCtx();
+    }
+
+    if (audioContext.state === 'suspended') {
+      audioContext.resume();
+    }
+  } catch(e) {}
 }
 
+
+// Bunyi notifikasi
+function playBeep(type = 'success') {
+  if (!audioContext) return;
+
+  const patterns = {
+    success: [880],
+    duplicate: [550, 550],
+    error: [300]
+  };
+
+  const frequencies = patterns[type] || patterns.success;
+
+  frequencies.forEach((frequency, index) => {
+    const start = audioContext.currentTime + index * 0.18;
+
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.type = 'sine';
+    oscillator.frequency.value = frequency;
+
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.25, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.13);
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start(start);
+    oscillator.stop(start + 0.14);
+  });
+}
+
+
+// Getaran HP
+function vibratePhone(type = 'success') {
+  if (!navigator.vibrate) return;
+
+  if (type === 'success') {
+    navigator.vibrate(150);
+  } else if (type === 'duplicate') {
+    navigator.vibrate([100, 70, 100]);
+  } else {
+    navigator.vibrate([300]);
+  }
+}
+
+
+// Tampilkan bubble
+function showToast(title, message, type = 'success') {
+  const toast = document.getElementById('toast');
+
+  document.getElementById('toastTitle').textContent = title;
+  document.getElementById('toastMessage').textContent = message;
+
+  const icons = {
+    success: '✓',
+    warning: '!',
+    error: '×'
+  };
+
+  document.getElementById('toastIcon').textContent =
+    icons[type] || '✓';
+
+  toast.className = 'toast ' + type + ' show';
+
+  clearTimeout(toastTimer);
+
+  toastTimer = setTimeout(() => {
+    toast.classList.remove('show');
+  }, 3000);
+
+  playBeep(type);
+  vibratePhone(type);
+}
 
 // ==================================
 // API GOOGLE APPS SCRIPT
@@ -305,118 +476,111 @@ function callAPI(action, params = {}) {
 // MENYIMPAN QR
 // ==================================
 
+
 async function saveQR(qrCode) {
-
   try {
-
     const result = await callAPI('scan', {
       qrCode: qrCode
     });
 
     if (result.success) {
-
-      showStatus(
-        '✓ BERHASIL: ' + result.qrCode +
-        ' | ' + result.time,
+      showToast(
+        'ABSENSI BERHASIL',
+        result.name + ' - ' + (result.title || 'Tanpa title'),
         'success'
       );
 
       loadHistory();
 
     } else if (result.duplicate) {
-
-      showStatus(
-        '⚠ DUPLIKAT: ' + result.qrCode +
-        ' sudah tercatat hari ini.',
+      showToast(
+        'SUDAH ABSEN',
+        result.name + ' sudah tercatat hari ini.',
         'warning'
       );
 
     } else {
-
-      showStatus(
-        result.message || 'Gagal menyimpan data.',
+      showToast(
+        'GAGAL SCAN',
+        result.message || 'Data tidak berhasil disimpan.',
         'error'
       );
-
     }
 
   } catch(error) {
-
-    showStatus(error.message, 'error');
-
+    showToast(
+      'KONEKSI ERROR',
+      error.message,
+      'error'
+    );
   }
-
 }
+
 
 
 // ==================================
 // PROSES QR TERBACA
 // ==================================
 
-async function onScanSuccess(decodedText) {
 
+async function onScanSuccess(decodedText) {
   if (processing) return;
 
   processing = true;
 
-  showStatus('QR terbaca. Menyimpan data...');
+  showToast(
+    'MEMPROSES QR',
+    'Sedang menyimpan data absensi...',
+    'success'
+  );
 
   await saveQR(decodedText);
 
-  // Jeda sebelum membaca QR berikutnya.
   setTimeout(() => {
-
     processing = false;
 
     if (scanning) {
-      showStatus(
-        'Kamera aktif. Siap scan berikutnya.'
-      );
+      // Siap membaca QR berikutnya
     }
-
   }, 1300);
-
 }
+
 
 
 // ==================================
 // START CAMERA
 // ==================================
 
+
 async function startScanner() {
+  unlockAudio();
 
   if (scanning || processing) return;
 
   startBtn.disabled = true;
 
-  showStatus('Mengaktifkan kamera...');
+  showToast(
+    'MEMBUKA KAMERA',
+    'Mohon tunggu...',
+    'success'
+  );
 
   try {
-
     if (!scanner) {
       scanner = new Html5Qrcode('reader');
     }
 
     await scanner.start(
-
       { facingMode: 'environment' },
-
       {
         fps: 10,
         qrbox: function(width, height) {
           const size = Math.min(width, height) * 0.7;
-
-          return {
-            width: size,
-            height: size
-          };
+          return { width: size, height: size };
         }
       },
-
       onScanSuccess,
-
       function() {}
-
     );
 
     scanning = true;
@@ -424,35 +588,28 @@ async function startScanner() {
     startBtn.hidden = true;
     stopBtn.hidden = false;
 
-    showStatus(
-      'Kamera aktif. Silakan scan QR Code.'
+    showToast(
+      'KAMERA AKTIF',
+      'Silakan scan QR Code.',
+      'success'
     );
 
   } catch(error) {
-
-    showStatus(
-      'Kamera gagal dibuka. Pastikan izin kamera diberikan. ' +
-      error,
+    showToast(
+      'KAMERA GAGAL',
+      'Periksa izin kamera HP.',
       'error'
     );
 
     startBtn.disabled = false;
-
   }
-
 }
 
 
-// ==================================
-// STOP CAMERA
-// ==================================
-
 async function stopScanner() {
-
   if (!scanner || !scanning) return;
 
   try {
-
     await scanner.stop();
 
     scanning = false;
@@ -462,15 +619,21 @@ async function stopScanner() {
     startBtn.disabled = false;
     stopBtn.hidden = true;
 
-    showStatus('Scanner dihentikan.');
+    showToast(
+      'SCANNER DIHENTIKAN',
+      'Kamera telah dimatikan.',
+      'warning'
+    );
 
   } catch(error) {
-
-    showStatus('Gagal menghentikan kamera.', 'error');
-
+    showToast(
+      'GAGAL',
+      'Tidak dapat menghentikan kamera.',
+      'error'
+    );
   }
-
 }
+
 
 
 // ==================================
@@ -504,7 +667,7 @@ async function loadHistory() {
       div.className = 'scan-item';
 
       const qr = document.createElement('strong');
-      qr.textContent = item.qrCode;
+      qr.textContent = item.name;
 
       const time = document.createElement('div');
       time.className = 'scan-time';
@@ -513,6 +676,13 @@ async function loadHistory() {
         item.date + ' | ' + item.time;
 
       div.appendChild(qr);
+
+      const title = document.createElement('div');
+      title.className = 'scan-time';
+      title.textContent = item.title || '-';
+      
+      div.appendChild(title);
+      
       div.appendChild(time);
 
       history.appendChild(div);
