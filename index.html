@@ -1,2 +1,543 @@
-<html>
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+
+<meta name="theme-color" content="#102b52">
+<title>QR Attendance Scanner</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+header {
+  background: #102b52;
+  color: white;
+  padding: 25px 20px;
+  text-align: center;
+}
+
+header h2 {
+  margin: 0 0 6px;
+  letter-spacing: 1px;
+}
+
+header p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.container {
+  max-width: 500px;
+  margin: auto;
+  padding: 18px;
+}
+
+.card {
+  background: white;
+  border-radius: 15px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 3px 12px #0000000b;
+}
+
+.stats {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stats strong {
+  display: block;
+  font-size: 36px;
+  color: #1d4ed8;
+  margin-top: 5px;
+}
+
+.muted {
+  font-size: 12px;
+  color: #64748b;
+}
+
+#reader {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+#reader video {
+  object-fit: cover;
+}
+
+.status {
+  margin-top: 14px;
+  padding: 13px;
+  border-radius: 10px;
+  text-align: center;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.status.success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status.warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.status.error {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+button {
+  border: none;
+  border-radius: 10px;
+  padding: 15px;
+  width: 100%;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+  background: #1d4ed8;
+  color: white;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+#stopBtn {
+  background: #dc2626;
+  margin-top: 10px;
+}
+
+.scan-item {
+  padding: 13px 0;
+  border-bottom: 1px solid #e2e8f0;
+  overflow-wrap: anywhere;
+}
+
+.scan-item:last-child {
+  border: none;
+}
+
+.scan-item strong {
+  font-size: 14px;
+}
+
+.scan-time {
+  color: #64748b;
+  font-size: 12px;
+  margin-top: 5px;
+}
+
+.footer {
+  text-align: center;
+  padding: 15px;
+  color: #94a3b8;
+  font-size: 11px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h2>QR ATTENDANCE</h2>
+  <p>Online Attendance Scanner</p>
+</header>
+
+<div class="container">
+
+  <div class="card">
+    <div class="stats">
+      <div>
+        <div class="muted">TOTAL SCAN HARI INI</div>
+        <strong id="total">0</strong>
+      </div>
+      <div style="font-size:38px">📷</div>
+    </div>
+  </div>
+
+  <div class="card">
+
+    <h3>QR Scanner</h3>
+
+    <div id="reader"></div>
+
+    <div id="status" class="status">
+      Scanner belum aktif.
+    </div>
+
+    <button id="startBtn" onclick="startScanner()">
+      MULAI SCAN
+    </button>
+
+    <button id="stopBtn" onclick="stopScanner()" hidden>
+      STOP SCANNER
+    </button>
+
+    <p class="muted" style="text-align:center">
+      Arahkan kamera belakang ke QR Code.
+    </p>
+
+  </div>
+
+  <div class="card">
+
+    <h3>Riwayat Scan Hari Ini</h3>
+
+    <div id="history">
+      Memuat data...
+    </div>
+
+  </div>
+
+</div>
+
+<div class="footer">
+  QR Attendance System
+</div>
+
+<script>
+
+// ==================================
+// KONFIGURASI GOOGLE APPS SCRIPT
+// ==================================
+
+const SCRIPT_URL =
+'https://script.google.com/macros/s/AKfycbyoUtJpjWTzhkpCXzLyDjiI68SKhCF1Fqv5dRd-oMhZPgpK49IrM-8GxRJXKIpTgNy7bw/exec';
+
+
+// ==================================
+// VARIABEL SCANNER
+// ==================================
+
+let scanner = null;
+let scanning = false;
+let processing = false;
+let requestNumber = 0;
+
+const statusBox = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+
+
+// ==================================
+// STATUS
+// ==================================
+
+function showStatus(message, type = '') {
+  statusBox.className = 'status ' + type;
+  statusBox.textContent = message;
+}
+
+
+// ==================================
+// API GOOGLE APPS SCRIPT
+// Menggunakan JSONP agar dapat membaca
+// respons tanpa masalah CORS.
+// ==================================
+
+function callAPI(action, params = {}) {
+
+  return new Promise((resolve, reject) => {
+
+    const callbackName =
+      '__qr_callback_' + (++requestNumber);
+
+    const script = document.createElement('script');
+
+    const query = new URLSearchParams({
+      action: action,
+      callback: callbackName,
+      ...params
+    });
+
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error('Server timeout. Periksa koneksi internet.'));
+    }, 20000);
+
+    function cleanup() {
+      clearTimeout(timeout);
+      delete window[callbackName];
+      script.remove();
+    }
+
+    window[callbackName] = function(result) {
+      cleanup();
+      resolve(result);
+    };
+
+    script.onerror = function() {
+      cleanup();
+      reject(new Error('Gagal menghubungi Google Apps Script.'));
+    };
+
+    script.src = SCRIPT_URL + '?' + query.toString();
+
+    document.body.appendChild(script);
+
+  });
+}
+
+
+// ==================================
+// MENYIMPAN QR
+// ==================================
+
+async function saveQR(qrCode) {
+
+  try {
+
+    const result = await callAPI('scan', {
+      qrCode: qrCode
+    });
+
+    if (result.success) {
+
+      showStatus(
+        '✓ BERHASIL: ' + result.qrCode +
+        ' | ' + result.time,
+        'success'
+      );
+
+      loadHistory();
+
+    } else if (result.duplicate) {
+
+      showStatus(
+        '⚠ DUPLIKAT: ' + result.qrCode +
+        ' sudah tercatat hari ini.',
+        'warning'
+      );
+
+    } else {
+
+      showStatus(
+        result.message || 'Gagal menyimpan data.',
+        'error'
+      );
+
+    }
+
+  } catch(error) {
+
+    showStatus(error.message, 'error');
+
+  }
+
+}
+
+
+// ==================================
+// PROSES QR TERBACA
+// ==================================
+
+async function onScanSuccess(decodedText) {
+
+  if (processing) return;
+
+  processing = true;
+
+  showStatus('QR terbaca. Menyimpan data...');
+
+  await saveQR(decodedText);
+
+  // Jeda sebelum membaca QR berikutnya.
+  setTimeout(() => {
+
+    processing = false;
+
+    if (scanning) {
+      showStatus(
+        'Kamera aktif. Siap scan berikutnya.'
+      );
+    }
+
+  }, 1300);
+
+}
+
+
+// ==================================
+// START CAMERA
+// ==================================
+
+async function startScanner() {
+
+  if (scanning || processing) return;
+
+  startBtn.disabled = true;
+
+  showStatus('Mengaktifkan kamera...');
+
+  try {
+
+    if (!scanner) {
+      scanner = new Html5Qrcode('reader');
+    }
+
+    await scanner.start(
+
+      { facingMode: 'environment' },
+
+      {
+        fps: 10,
+        qrbox: function(width, height) {
+          const size = Math.min(width, height) * 0.7;
+
+          return {
+            width: size,
+            height: size
+          };
+        }
+      },
+
+      onScanSuccess,
+
+      function() {}
+
+    );
+
+    scanning = true;
+
+    startBtn.hidden = true;
+    stopBtn.hidden = false;
+
+    showStatus(
+      'Kamera aktif. Silakan scan QR Code.'
+    );
+
+  } catch(error) {
+
+    showStatus(
+      'Kamera gagal dibuka. Pastikan izin kamera diberikan. ' +
+      error,
+      'error'
+    );
+
+    startBtn.disabled = false;
+
+  }
+
+}
+
+
+// ==================================
+// STOP CAMERA
+// ==================================
+
+async function stopScanner() {
+
+  if (!scanner || !scanning) return;
+
+  try {
+
+    await scanner.stop();
+
+    scanning = false;
+    processing = false;
+
+    startBtn.hidden = false;
+    startBtn.disabled = false;
+    stopBtn.hidden = true;
+
+    showStatus('Scanner dihentikan.');
+
+  } catch(error) {
+
+    showStatus('Gagal menghentikan kamera.', 'error');
+
+  }
+
+}
+
+
+// ==================================
+// RIWAYAT SCAN
+// ==================================
+
+async function loadHistory() {
+
+  try {
+
+    const data = await callAPI('history');
+
+    document.getElementById('total').textContent =
+      data.total;
+
+    const history = document.getElementById('history');
+
+    if (!data.items.length) {
+
+      history.textContent =
+        'Belum ada scan hari ini.';
+
+      return;
+    }
+
+    history.innerHTML = '';
+
+    data.items.forEach(item => {
+
+      const div = document.createElement('div');
+      div.className = 'scan-item';
+
+      const qr = document.createElement('strong');
+      qr.textContent = item.qrCode;
+
+      const time = document.createElement('div');
+      time.className = 'scan-time';
+
+      time.textContent =
+        item.date + ' | ' + item.time;
+
+      div.appendChild(qr);
+      div.appendChild(time);
+
+      history.appendChild(div);
+
+    });
+
+  } catch(error) {
+
+    document.getElementById('history').textContent =
+      'Gagal mengambil riwayat data.';
+
+  }
+
+}
+
+
+// ==================================
+// INITIALIZATION
+// ==================================
+
+loadHistory();
+
+setInterval(loadHistory, 15000);
+
+</script>
+
+</body>
 </html>
