@@ -353,51 +353,74 @@ let audioContext = null;
 
 let cameraTrack = null;
 
-function setupZoom() {
+
+let cameraTrack = null;
+
+async function setupZoom() {
   const video = document.querySelector('#reader video');
-
-  if (!video || !video.srcObject) return;
-
-  cameraTrack = video.srcObject.getVideoTracks()[0];
-
-  if (!cameraTrack) return;
-
-  const capabilities = cameraTrack.getCapabilities();
 
   const zoomControl = document.getElementById('zoomControl');
   const zoomRange = document.getElementById('zoomRange');
   const zoomValue = document.getElementById('zoomValue');
 
-  if (!capabilities.zoom) {
+  if (!video || !video.srcObject) {
     zoomControl.hidden = true;
     return;
   }
 
-  zoomControl.hidden = false;
+  cameraTrack = video.srcObject.getVideoTracks()[0];
 
-  zoomRange.min = capabilities.zoom.min;
-  zoomRange.max = Math.min(capabilities.zoom.max, 3);
-  zoomRange.step = capabilities.zoom.step || 0.1;
-  zoomRange.value = capabilities.zoom.min;
+  if (!cameraTrack) {
+    zoomControl.hidden = true;
+    return;
+  }
 
-  zoomValue.textContent =
-    'Zoom ' + Number(zoomRange.value).toFixed(1) + 'x';
+  try {
+    const capabilities = cameraTrack.getCapabilities
+      ? cameraTrack.getCapabilities()
+      : {};
 
-  zoomRange.oninput = async function() {
-    try {
-      const zoom = Number(this.value);
+    const settings = cameraTrack.getSettings
+      ? cameraTrack.getSettings()
+      : {};
 
-      await cameraTrack.applyConstraints({
-        advanced: [{ zoom: zoom }]
-      });
+    if (capabilities.zoom) {
+      zoomControl.hidden = false;
+
+      zoomRange.min = capabilities.zoom.min;
+      zoomRange.max = Math.min(capabilities.zoom.max, 3);
+      zoomRange.step = capabilities.zoom.step || 0.1;
+      zoomRange.value = settings.zoom || capabilities.zoom.min;
 
       zoomValue.textContent =
-        'Zoom ' + zoom.toFixed(1) + 'x';
+        'Zoom ' + Number(zoomRange.value).toFixed(1) + 'x';
 
-    } catch(error) {
-      console.log(error);
+      zoomRange.oninput = async function() {
+        try {
+          const zoom = Number(this.value);
+
+          await cameraTrack.applyConstraints({
+            advanced: [{ zoom: zoom }]
+          });
+
+          zoomValue.textContent =
+            'Zoom ' + zoom.toFixed(1) + 'x';
+
+        } catch(error) {
+          console.log('Zoom gagal:', error);
+        }
+      };
+
+    } else {
+      // Kamera tidak mendukung zoom hardware
+      zoomControl.hidden = true;
+      console.log('Zoom hardware tidak didukung HP ini.');
     }
-  };
+
+  } catch(error) {
+    zoomControl.hidden = true;
+    console.log('Tidak bisa membaca kemampuan zoom:', error);
+  }
 }
 
 // Aktifkan audio melalui interaksi pengguna
