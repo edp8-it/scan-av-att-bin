@@ -486,12 +486,17 @@ async function saveQR(qrCode) {
     if (result.success) {
       showToast(
         'ABSENSI BERHASIL',
-        result.name + ' - ' + (result.title || 'Tanpa title'),
+        result.name + ' | ' + result.session,
         'success'
       );
-
+    
       loadHistory();
-
+    } else if (result.outsideHours) {
+      showToast(
+        'DI LUAR JAM ABSENSI',
+        result.message,
+        'error'
+      );
     } else if (result.duplicate) {
       showToast(
         'SUDAH ABSEN',
@@ -682,6 +687,12 @@ async function loadHistory() {
       title.textContent = item.title || '-';
       
       div.appendChild(title);
+      
+      const session = document.createElement('div');
+      session.className = 'scan-time';
+      session.textContent = item.session || 'Sesi belum ditentukan';
+      
+      div.appendChild(session);
       
       div.appendChild(time);
 
