@@ -355,96 +355,61 @@ let audioContext = null;
 
 let cameraTrack = null;
 
+
 async function setupZoom() {
   const video = document.querySelector('#reader video');
 
   const zoomControl = document.getElementById('zoomControl');
-  const zoomRange = document.getElementById('zoomRange');
-  const zoomValue = document.getElementById('zoomValue');
 
   if (!video || !video.srcObject) {
     zoomControl.hidden = true;
     return;
   }
 
-  cameraTrack = video.srcObject.getVideoTracks()[0];
+  const track = video.srcObject.getVideoTracks()[0];
 
-  if (!cameraTrack) {
+  if (!track || !track.getCapabilities) {
     zoomControl.hidden = true;
     return;
   }
 
   try {
-    const capabilities = cameraTrack.getCapabilities
-      ? cameraTrack.getCapabilities()
-      : {};
+    const capabilities = track.getCapabilities();
 
-    const settings = cameraTrack.getSettings
-      ? cameraTrack.getSettings()
-      : {};
-
-    if (capabilities.zoom) {
-      zoomControl.hidden = false;
-
-      zoomRange.min = capabilities.zoom.min;
-      zoomRange.max = Math.min(capabilities.zoom.max, 3);
-      zoomRange.step = capabilities.zoom.step || 0.1;
-      zoomRange.value = settings.zoom || capabilities.zoom.min;
-
-      zoomValue.textContent =
-        'Zoom ' + Number(zoomRange.value).toFixed(1) + 'x';
-
-      zoomRange.oninput = async function() {
-        try {
-          const zoom = Number(this.value);
-
-          await cameraTrack.applyConstraints({
-            advanced: [{ zoom: zoom }]
-          });
-
-          zoomValue.textContent =
-            'Zoom ' + zoom.toFixed(1) + 'x';
-
-        } catch(error) {
-          console.log('Zoom gagal:', error);
-        }
-      };
-
-    } else {
-      // Kamera tidak mendukung zoom hardware
+    if (!capabilities.zoom) {
       zoomControl.hidden = true;
-      console.log('Zoom hardware tidak didukung HP ini.');
+      return;
     }
 
+    zoomControl.hidden = false;
+
+    const range = document.getElementById('zoomRange');
+    const value = document.getElementById('zoomValue');
+
+    range.min = capabilities.zoom.min;
+    range.max = Math.min(capabilities.zoom.max, 3);
+    range.step = capabilities.zoom.step || 0.1;
+    range.value = track.getSettings().zoom || capabilities.zoom.min;
+
+    range.oninput = async function() {
+      try {
+        const zoom = Number(this.value);
+
+        await track.applyConstraints({
+          advanced: [{ zoom: zoom }]
+        });
+
+        value.textContent = 'Zoom ' + zoom.toFixed(1) + 'x';
+
+      } catch(error) {
+        console.log('Zoom gagal:', error);
+      }
+    };
+
   } catch(error) {
+    console.log('Zoom tidak tersedia:', error);
     zoomControl.hidden = true;
-    console.log('Tidak bisa membaca kemampuan zoom:', error);
   }
-}
-
-function setupDigitalZoom() {
-  const video = document.querySelector('#reader video');
-  const zoomControl = document.getElementById('zoomControl');
-  const zoomRange = document.getElementById('zoomRange');
-  const zoomValue = document.getElementById('zoomValue');
-
-  if (!video) return;
-
-  zoomControl.hidden = false;
-
-  zoomRange.min = 1;
-  zoomRange.max = 2.5;
-  zoomRange.step = 0.1;
-  zoomRange.value = 1;
-
-  zoomRange.oninput = function() {
-    const zoom = Number(this.value);
-
-    video.style.transform = `scale(${zoom})`;
-
-    zoomValue.textContent =
-      'Zoom ' + zoom.toFixed(1) + 'x';
-  };
 }
 
 // Aktifkan audio melalui interaksi pengguna
@@ -678,6 +643,7 @@ async function onScanSuccess(decodedText) {
 
 
 
+
 async function startScanner() {
   unlockAudio();
 
@@ -685,11 +651,7 @@ async function startScanner() {
 
   startBtn.disabled = true;
 
-  showToast(
-    'MEMBUKA KAMERA',
-    'Menyiapkan kamera resolusi tinggi...',
-    'success'
-  );
+  showToast('MEMBUKA KAMERA', 'Mohon tunggu...', 'success');
 
   try {
     if (!scanner) {
@@ -697,17 +659,14 @@ async function startScanner() {
         verbose: false,
         formatsToSupport: [
           Html5QrcodeSupportedFormats.QR_CODE
-        ],
-        useBarCodeDetectorIfSupported: false
+        ]
       });
     }
 
     await scanner.start(
       { facingMode: 'environment' },
-
       {
         fps: 8,
-
         qrbox: function(width, height) {
           const size = Math.floor(
             Math.min(width, height) * 0.85
@@ -718,75 +677,44 @@ async function startScanner() {
             height: size
           };
         },
-
-        aspectRatio: 1.0,
-
-        videoConstraints: {
-          facingMode: 'environment',
-          width: { ideal: 1920 },
-          height: { ideal: 1080 }
-        }
+        aspectRatio: 1.0
       },
-
       onScanSuccess,
-
       function() {}
     );
 
     scanning = true;
 
-    setTimeout(async () => {
-      await setupZoom();
-    
-      if (document.getElementById('zoomControl').hidden) {
-        setupDigitalZoom();
-      }
-    }, 500);
-    
     startBtn.hidden = true;
     stopBtn.hidden = false;
 
-    // Coba aktifkan continuous autofocus
-    const video = document.querySelector('#reader video');
-
-    if (video && video.srcObject) {
-      const track = video.srcObject.getVideoTracks()[0];
-
-      if (track && track.applyConstraints) {
-        try {
-          const capabilities = track.getCapabilities();
-
-          if (capabilities.focusMode &&
-              capabilities.focusMode.includes('continuous')) {
-            await track.applyConstraints({
-              advanced: [
-                { focusMode: 'continuous' }
-              ]
-            });
-          }
-        } catch(e) {
-          console.log('Autofocus tidak didukung:', e);
-        }
-      }
-    }
-
     showToast(
-      'KAMERA SIAP',
-      'Dekatkan QR secara perlahan hingga fokus.',
+      'KAMERA AKTIF',
+      'Silakan arahkan kamera ke QR Code.',
       'success'
     );
 
+    // Zoom dijalankan setelah kamera benar-benar aktif
+    setTimeout(() => {
+      try {
+        setupZoom();
+      } catch(error) {
+        console.log('Zoom tidak tersedia:', error);
+      }
+    }, 1000);
+
   } catch(error) {
+    console.error('Camera error:', error);
+
     showToast(
       'KAMERA GAGAL',
-      'Periksa izin kamera HP.',
+      'Tidak dapat membuka kamera. Periksa izin kamera.',
       'error'
     );
 
     startBtn.disabled = false;
   }
 }
-
 
 async function stopScanner() {
   if (!scanner || !scanning) return;
