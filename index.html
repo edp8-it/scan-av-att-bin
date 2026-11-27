@@ -76,10 +76,21 @@ header p {
   width: 100%;
   overflow: hidden;
   border-radius: 12px;
+  background: #000;
 }
 
 #reader video {
-  object-fit: cover;
+  width: 100% !important;
+  height: auto !important;
+  object-fit: contain !important;
+}
+
+#reader__scan_region {
+  background: #000;
+}
+
+#reader__dashboard {
+  padding: 8px !important;
 }
 
 .status {
@@ -279,7 +290,20 @@ button:disabled {
     <button id="stopBtn" onclick="stopScanner()" hidden>
       STOP SCANNER
     </button>
-
+    <div id="zoomControl" hidden style="margin-top:15px">
+      <label for="zoomRange">Zoom Kamera</label>
+      <input
+        id="zoomRange"
+        type="range"
+        min="1"
+        max="3"
+        step="0.1"
+        value="1"
+        style="width:100%"
+      >
+      <p class="muted" id="zoomValue">Zoom 1.0x</p>
+    </div>
+    
     <p class="muted" style="text-align:center">
       Arahkan kamera belakang ke QR Code.
     </p>
@@ -326,6 +350,55 @@ const stopBtn = document.getElementById('stopBtn');
 
 let toastTimer = null;
 let audioContext = null;
+
+let cameraTrack = null;
+
+function setupZoom() {
+  const video = document.querySelector('#reader video');
+
+  if (!video || !video.srcObject) return;
+
+  cameraTrack = video.srcObject.getVideoTracks()[0];
+
+  if (!cameraTrack) return;
+
+  const capabilities = cameraTrack.getCapabilities();
+
+  const zoomControl = document.getElementById('zoomControl');
+  const zoomRange = document.getElementById('zoomRange');
+  const zoomValue = document.getElementById('zoomValue');
+
+  if (!capabilities.zoom) {
+    zoomControl.hidden = true;
+    return;
+  }
+
+  zoomControl.hidden = false;
+
+  zoomRange.min = capabilities.zoom.min;
+  zoomRange.max = Math.min(capabilities.zoom.max, 3);
+  zoomRange.step = capabilities.zoom.step || 0.1;
+  zoomRange.value = capabilities.zoom.min;
+
+  zoomValue.textContent =
+    'Zoom ' + Number(zoomRange.value).toFixed(1) + 'x';
+
+  zoomRange.oninput = async function() {
+    try {
+      const zoom = Number(this.value);
+
+      await cameraTrack.applyConstraints({
+        advanced: [{ zoom: zoom }]
+      });
+
+      zoomValue.textContent =
+        'Zoom ' + zoom.toFixed(1) + 'x';
+
+    } catch(error) {
+      console.log(error);
+    }
+  };
+}
 
 // Aktifkan audio melalui interaksi pengguna
 function unlockAudio() {
@@ -557,6 +630,7 @@ async function onScanSuccess(decodedText) {
 // ==================================
 
 
+
 async function startScanner() {
   unlockAudio();
 
@@ -566,36 +640,88 @@ async function startScanner() {
 
   showToast(
     'MEMBUKA KAMERA',
-    'Mohon tunggu...',
+    'Menyiapkan kamera resolusi tinggi...',
     'success'
   );
 
   try {
     if (!scanner) {
-      scanner = new Html5Qrcode('reader');
+      scanner = new Html5Qrcode('reader', {
+        verbose: false,
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.QR_CODE
+        ],
+        useBarCodeDetectorIfSupported: false
+      });
     }
 
     await scanner.start(
       { facingMode: 'environment' },
+
       {
-        fps: 10,
+        fps: 8,
+
         qrbox: function(width, height) {
-          const size = Math.min(width, height) * 0.7;
-          return { width: size, height: size };
+          const size = Math.floor(
+            Math.min(width, height) * 0.85
+          );
+
+          return {
+            width: size,
+            height: size
+          };
+        },
+
+        aspectRatio: 1.0,
+
+        videoConstraints: {
+          facingMode: 'environment',
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
         }
       },
+
       onScanSuccess,
+
       function() {}
     );
 
     scanning = true;
 
+    setTimeout(() => {
+      setupZoom();
+    }, 300);
+    
     startBtn.hidden = true;
     stopBtn.hidden = false;
 
+    // Coba aktifkan continuous autofocus
+    const video = document.querySelector('#reader video');
+
+    if (video && video.srcObject) {
+      const track = video.srcObject.getVideoTracks()[0];
+
+      if (track && track.applyConstraints) {
+        try {
+          const capabilities = track.getCapabilities();
+
+          if (capabilities.focusMode &&
+              capabilities.focusMode.includes('continuous')) {
+            await track.applyConstraints({
+              advanced: [
+                { focusMode: 'continuous' }
+              ]
+            });
+          }
+        } catch(e) {
+          console.log('Autofocus tidak didukung:', e);
+        }
+      }
+    }
+
     showToast(
-      'KAMERA AKTIF',
-      'Silakan scan QR Code.',
+      'KAMERA SIAP',
+      'Dekatkan QR secara perlahan hingga fokus.',
       'success'
     );
 
