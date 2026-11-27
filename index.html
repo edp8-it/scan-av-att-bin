@@ -83,6 +83,8 @@ header p {
   width: 100% !important;
   height: auto !important;
   object-fit: contain !important;
+  transition: transform 0.15s ease;
+  transform-origin: center center;
 }
 
 #reader__scan_region {
@@ -353,9 +355,6 @@ let audioContext = null;
 
 let cameraTrack = null;
 
-
-let cameraTrack = null;
-
 async function setupZoom() {
   const video = document.querySelector('#reader video');
 
@@ -421,6 +420,31 @@ async function setupZoom() {
     zoomControl.hidden = true;
     console.log('Tidak bisa membaca kemampuan zoom:', error);
   }
+}
+
+function setupDigitalZoom() {
+  const video = document.querySelector('#reader video');
+  const zoomControl = document.getElementById('zoomControl');
+  const zoomRange = document.getElementById('zoomRange');
+  const zoomValue = document.getElementById('zoomValue');
+
+  if (!video) return;
+
+  zoomControl.hidden = false;
+
+  zoomRange.min = 1;
+  zoomRange.max = 2.5;
+  zoomRange.step = 0.1;
+  zoomRange.value = 1;
+
+  zoomRange.oninput = function() {
+    const zoom = Number(this.value);
+
+    video.style.transform = `scale(${zoom})`;
+
+    zoomValue.textContent =
+      'Zoom ' + zoom.toFixed(1) + 'x';
+  };
 }
 
 // Aktifkan audio melalui interaksi pengguna
@@ -711,9 +735,13 @@ async function startScanner() {
 
     scanning = true;
 
-    setTimeout(() => {
-      setupZoom();
-    }, 300);
+    setTimeout(async () => {
+      await setupZoom();
+    
+      if (document.getElementById('zoomControl').hidden) {
+        setupDigitalZoom();
+      }
+    }, 500);
     
     startBtn.hidden = true;
     stopBtn.hidden = false;
